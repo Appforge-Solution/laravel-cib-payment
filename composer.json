@@ -1,0 +1,31 @@
+{
+    "name": "appforge-solution/laravel-cib-payment",
+    "description": "CIB Bank PayNow Hosted Checkout and Mastercard Gateway REST payments for PHP and Laravel.",
+    "license": "MIT",
+    "keywords": ["cib", "paynow", "mpgs", "laravel", "payments", "hungary"],
+    "homepage": "https://github.com/Appforge-Solution/laravel-cib-payment",
+    "require": {
+        "php": "^8.2",
+        "ext-curl": "*"
+    },
+    "conflict": {
+        "illuminate/support": "<11.0 || >=14.0"
+    },
+    "suggest": {
+        "illuminate/support": "For Laravel 11, 12 or 13 provider and facade support"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.20",
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.5 || ^12.0 || ^13.0"
+    },
+    "autoload": {"psr-4": {"AppForge\\CibPayment\\": "src/"}},
+    "extra": {
+        "laravel": {
+            "providers": ["AppForge\\CibPayment\\CibPaymentServiceProvider"],
+            "aliases": {"CibPayment": "AppForge\\CibPayment\\Facades\\CibPayment"}
+        }
+    },
+    "scripts": {"test": "phpunit tests"}
+}
