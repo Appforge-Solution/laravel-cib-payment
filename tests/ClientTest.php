@@ -36,7 +36,7 @@ final class ClientTest extends TestCase
             $dump = ob_get_clean().print_r($client, true).json_encode($client);
             self::assertStringNotContainsString('fixture-password', $dump);
             self::assertStringNotContainsString(self::SECRET, $dump);
-            $session = $c->initiateCheckout('A/B', '12.3', 'EUR', 'Example', 'https://example.org/return', 'AUTHORIZE', 'https://example.org', 'https://example.org/cancel', 'https://example.org/timeout', 'hu_HU', 'Order', 'r');
+            $session = $c->initiateCheckout('A/B', 12.3, 'EUR', 'Example', 'https://example.org/return', 'AUTHORIZE', 'https://example.org', 'https://example.org/cancel', 'https://example.org/timeout', 'hu_HU', 'Order', 'r');
             self::assertSame('S', $session->sessionId);
             self::assertSame('v', $session->sessionVersion);
             self::assertSame('WEBSITE', $session->checkoutMode);
@@ -66,7 +66,7 @@ final class ClientTest extends TestCase
                     }
                 }
             }
-            $purchase = $c->initiateCheckout('B', '14900.00', 'HUF', 'Example', 'https://example.org/return');
+            $purchase = $c->initiateCheckout('B', 14900, 'HUF', 'Example', 'https://example.org/return');
             self::assertSame('HUF-SESSION', $purchase->sessionId);
             self::assertNull($purchase->sessionVersion);
             try {
@@ -108,7 +108,7 @@ final class ClientTest extends TestCase
 
     public function test_amounts(): void
     {
-        foreach (['0', '-1', '1.1', '1e3', '1,5', ' 1', '1.', '1.000', '1000000000001', 1.0] as $invalid) {
+        foreach ([0, -1, 1.1, '0', '-1', '1.1', '1e3', '1,5', ' 1', '1.', '1.000', '1000000000001', NAN, INF] as $invalid) {
             try {
                 Client::formatAmount($invalid, 'HUF');
                 self::fail('Invalid amount');
@@ -116,8 +116,12 @@ final class ClientTest extends TestCase
                 self::assertNotEmpty($e->getMessage());
             }
         }
+        self::assertSame('14900', Client::formatAmount(14900, 'HUF'));
+        self::assertSame('14900', Client::formatAmount(14900.0, 'HUF'));
         self::assertSame('1', Client::formatAmount('001.00', 'HUF'));
-        self::assertSame('0.10', Client::formatAmount('0.1', 'USD'));
+        self::assertSame('12.30', Client::formatAmount(12.3, 'EUR'));
+        self::assertSame('19.95', Client::formatAmount(19.95, 'EUR'));
+        self::assertSame('0.10', Client::formatAmount(0.1, 'USD'));
         $this->expectException(InvalidArgumentException::class);
         Client::segment('..');
     }

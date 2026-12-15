@@ -32,9 +32,17 @@ final readonly class Order
             throw new GatewayException(0, 'INVALID_RESPONSE');
         }
         $this->id = $data['id'];
-        $this->rawStatus = $data['status'] ?? null;
+        $rawStatus = $data['status'] ?? null;
+        if ($rawStatus !== null && ! is_string($rawStatus)) {
+            throw new GatewayException(0, 'INVALID_RESPONSE');
+        }
+        $this->rawStatus = $rawStatus;
         $this->status = Status::tryFrom($this->rawStatus ?? '') ?? Status::Unknown;
-        $this->currency = $data['currency'] ?? null;
+        $currency = $data['currency'] ?? null;
+        if ($currency !== null && ! is_string($currency)) {
+            throw new GatewayException(0, 'INVALID_RESPONSE');
+        }
+        $this->currency = $currency;
         $this->amount = self::decimal($data['amount'] ?? null);
         $this->totalAuthorizedAmount = self::decimal($data['totalAuthorizedAmount'] ?? null);
         $this->totalCapturedAmount = self::decimal($data['totalCapturedAmount'] ?? null);
@@ -43,7 +51,15 @@ final readonly class Order
         if (! is_array($transactions) || ! array_is_list($transactions)) {
             throw new GatewayException(0, 'INVALID_RESPONSE');
         }
-        $this->transactions = array_map(fn (array $tx) => new TransactionResult($tx), $transactions);
+        $parsed = [];
+        foreach ($transactions as $tx) {
+            if (! is_array($tx)) {
+                throw new GatewayException(0, 'INVALID_RESPONSE');
+            }
+            /** @var array<string, mixed> $tx */
+            $parsed[] = new TransactionResult($tx);
+        }
+        $this->transactions = $parsed;
     }
 
     public static function decimal(mixed $value): ?string

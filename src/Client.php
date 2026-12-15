@@ -74,9 +74,17 @@ final class Client
         return $this->base.'/static/checkout/checkout.min.js';
     }
 
-    public static function formatAmount(mixed $amount, string $currency): string
+    public static function formatAmount(int|float|string $amount, string $currency): string
     {
-        if ((! is_string($amount) && ! is_int($amount)) || ! preg_match('/^([0-9]+)(?:\.([0-9]{1,2}))?$/D', (string) $amount, $matches)) {
+        if (is_float($amount)) {
+            if (! is_finite($amount) || $amount <= 0) {
+                throw new \InvalidArgumentException('Invalid decimal amount');
+            }
+            $raw = rtrim(rtrim(sprintf('%.6F', $amount), '0'), '.');
+        } else {
+            $raw = (string) $amount;
+        }
+        if (! preg_match('/^([0-9]+)(?:\.([0-9]{1,2}))?$/D', $raw, $matches)) {
             throw new \InvalidArgumentException('Invalid decimal amount');
         }
         $whole = ltrim($matches[1], '0');
@@ -85,7 +93,7 @@ final class Client
         }
         $fraction = str_pad($matches[2] ?? '', 2, '0');
         $valid = match ($currency) {
-            'HUF' => $fraction === '00' && $whole <= '1000000000000',
+            'HUF' => $fraction === '00' && (strlen($whole) < 13 || ($whole === '1000000000000')),
             'EUR', 'USD' => strlen($whole) <= 11,
             default => false,
         };
@@ -107,7 +115,7 @@ final class Client
 
     public function initiateCheckout(
         string $orderId,
-        mixed $amount,
+        int|float|string $amount,
         string $currency,
         string $merchantName,
         string $returnUrl,
@@ -132,16 +140,20 @@ final class Client
         $interaction = array_filter(compact('operation', 'merchant', 'returnUrl', 'cancelUrl', 'timeoutUrl', 'locale'), fn ($v) => $v !== null);
         $order = array_filter(['id' => $orderId, 'amount' => self::formatAmount($amount, $currency), 'currency' => $currency, 'description' => $description, 'reference' => $reference], fn ($v) => $v !== null);
         $data = $this->request('POST', 'session', ['apiOperation' => 'INITIATE_CHECKOUT', 'interaction' => $interaction, 'order' => $order]);
-        $id = $data['session']['id'] ?? null;
+        $sessionData = is_array($data['session'] ?? null) ? $data['session'] : [];
+        $id = $sessionData['id'] ?? null;
+        $version = $sessionData['version'] ?? null;
         $indicator = $data['successIndicator'] ?? null;
+        $checkoutMode = $data['checkoutMode'] ?? null;
+        $result = $data['result'] ?? 'SUCCESS';
         if (! is_string($id) || $id === '' || ! is_string($indicator) || $indicator === ''
-            || ! is_string($data['session']['version'] ?? '')
-            || ! is_string($data['checkoutMode'] ?? '')
-            || ($data['result'] ?? 'SUCCESS') !== 'SUCCESS') {
+            || ($version !== null && ! is_string($version))
+            || ($checkoutMode !== null && ! is_string($checkoutMode))
+            || $result !== 'SUCCESS') {
             throw new GatewayException(0, 'INVALID_RESPONSE');
         }
 
-        return new Session($id, $data['session']['version'] ?? null, $indicator, $data['checkoutMode'] ?? null, $this->checkoutScriptUrl());
+        return new Session($id, $version, $indicator, $checkoutMode, $this->checkoutScriptUrl());
     }
 
     public static function verifyReturn(#[\SensitiveParameter] string $stored, ?string $resultIndicator): bool
@@ -172,7 +184,7 @@ final class Client
     public function capture(
         string $orderId,
         string $transactionId,
-        mixed $amount,
+        int|float|string $amount,
         string $currency,
         ?string $reference = null,
     ): TransactionResult {
@@ -182,7 +194,7 @@ final class Client
     public function refund(
         string $orderId,
         string $transactionId,
-        mixed $amount,
+        int|float|string $amount,
         string $currency,
         ?string $targetTransactionId = null,
         ?string $reference = null,
@@ -253,9 +265,11 @@ final class Client
         if (array_key_exists('merchant', $data) && (! is_string($data['merchant']) || $data['merchant'] !== $this->current->merchantId)) {
             throw new GatewayException(0, 'INVALID_WEBHOOK');
         }
+        /** @var array<string, mixed> $eventData */
+        $eventData = $data;
 
         try {
-            return new Notification($data, $values['x-notification-id'] ?? null, $attempt === null ? null : (int) $attempt);
+            return new Notification($eventData, $values['x-notification-id'] ?? null, $attempt === null ? null : (int) $attempt);
         } catch (GatewayException|\TypeError) {
             throw new GatewayException(0, 'INVALID_WEBHOOK');
         }
@@ -304,9 +318,10 @@ final class Client
             throw new GatewayException($status, 'TRANSPORT_FAILURE', 'Reconcile before retrying');
         }
         $data = json_decode($body, true, 64, JSON_BIGINT_AS_STRING);
-        if ($status < 200 || $status >= 300 || isset($data['error']) || ($data['result'] ?? null) === 'ERROR') {
-            $error = $data['error'] ?? [];
-            $get = fn (string $name) => is_string($error[$name] ?? null) ? $this->current->redact($error[$name]) : '';
+        $isArray = is_array($data);
+        if ($status < 200 || $status >= 300 || ($isArray && (isset($data['error']) || ($data['result'] ?? null) === 'ERROR'))) {
+            $error = $isArray && is_array($data['error'] ?? null) ? $data['error'] : [];
+            $get = fn (string $name): string => is_string($error[$name] ?? null) ? $this->current->redact($error[$name]) : '';
             throw new GatewayException(
                 $status,
                 $get('cause') ?: 'GATEWAY_ERROR',
@@ -315,10 +330,13 @@ final class Client
                 $get('validationType'),
             );
         }
-        if (! is_array($data)) {
+        if (! $isArray) {
             throw new GatewayException($status, 'INVALID_RESPONSE');
         }
 
-        return $data;
+        /** @var array<string, mixed> $result */
+        $result = $data;
+
+        return $result;
     }
 }

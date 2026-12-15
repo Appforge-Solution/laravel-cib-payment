@@ -11,7 +11,7 @@ if (class_exists(Facade::class)) {
     exit(1);
 }
 $client = new Client(new Account('TEST-local', 'fixture'));
-if (! $client->isSandbox() || ! Client::verifyReturn('abc', 'abc') || Client::formatAmount('12.3', 'EUR') !== '12.30') {
+if (! $client->isSandbox() || ! Client::verifyReturn('abc', 'abc') || Client::formatAmount(12.3, 'EUR') !== '12.30' || Client::formatAmount(14900, 'HUF') !== '14900') {
     exit(1);
 }
 echo "Standalone OK\n";

@@ -14,9 +14,30 @@ final class LaravelTest extends TestCase
         return [CibPaymentServiceProvider::class];
     }
 
-    public function test_provider_and_facade(): void
+    public function test_provider_facade_and_config_cache_compatibility(): void
     {
-        config(['cib-payment.default' => ['merchant_id' => 'main', 'api_password' => 'fixture'], 'cib-payment.accounts' => ['eur' => ['merchant_id' => 'TEST-eu', 'api_password' => 'fixture']]]);
+        // Simulate Laravel `php artisan config:cache` (config file must be var_export-serializable with zero closures).
+        $rawConfig = require __DIR__.'/../config/cib-payment.php';
+        $exported = 'return '.var_export($rawConfig, true).';';
+        /** @var array<string, mixed> $cachedConfig */
+        $cachedConfig = eval($exported);
+
+        $cachedConfig['default'] = [
+            'merchant_id' => 'main',
+            'api_password' => 'fixture',
+            'webhook_secret' => '',
+            'sandbox' => '0',
+        ];
+        $cachedConfig['accounts']['eur'] = [
+            'merchant_id' => 'TEST-eu',
+            'api_password' => 'fixture',
+            'webhook_secret' => '',
+            'sandbox' => '1',
+        ];
+
+        config(['cib-payment' => $cachedConfig]);
+
+        self::assertSame(app(Client::class), app('cib-payment'));
         self::assertSame(app(Client::class), CibPayment::getFacadeRoot());
         self::assertTrue(CibPayment::forCurrency('EUR')->isSandbox());
         self::assertFalse(CibPayment::isSandbox());
