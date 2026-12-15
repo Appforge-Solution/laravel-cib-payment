@@ -1,0 +1,22 @@
+{
+    "name": "appforge-solution/cib-illuminate-test",
+    "license": "MIT",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../..",
+            "options": {
+                "versions": {
+                    "appforge-solution/laravel-cib-payment": "dev-main"
+                }
+            }
+        }
+    ],
+    "require": {
+        "appforge-solution/laravel-cib-payment": "dev-main",
+        "illuminate/support": "^11.0",
+        "illuminate/config": "^11.0",
+        "illuminate/container": "^11.0",
+        "vlucas/phpdotenv": "^5.6"
+    }
+}
