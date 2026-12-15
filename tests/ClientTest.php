@@ -15,9 +15,18 @@ final class ClientTest extends TestCase
     public function test_gateway(): void
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
+        if ($socket === false) {
+            self::fail('Cannot reserve a local port');
+        }
         $addr = stream_socket_get_name($socket, false);
         fclose($socket);
+        if ($addr === false) {
+            self::fail('Cannot read the reserved local port');
+        }
         $process = proc_open([PHP_BINARY, '-S', $addr, __DIR__.'/router.php'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if ($process === false) {
+            self::fail('Cannot start the fixture gateway');
+        }
         try {
             for ($i = 0; $i < 100; $i++) {
                 $ready = @stream_socket_client('tcp://'.$addr);
@@ -41,7 +50,8 @@ final class ClientTest extends TestCase
             self::assertSame('v', $session->sessionVersion);
             self::assertSame('WEBSITE', $session->checkoutMode);
             self::assertSame("http://$addr/proxy/static/checkout/checkout.min.js", $session->checkoutScriptUrl);
-            self::assertTrue(Client::verifyReturn($session->successIndicator, 'expected'));
+            self::assertTrue(Client::verifyReturn($session->successIndicator(), 'expected'));
+            self::assertSame('expected', $session->successIndicator, 'Deprecated property alias keeps working');
             $order = $c->retrieveOrder('A/B');
             self::assertSame(Status::PartiallyCaptured, $order->status);
             self::assertSame('12.30', $order->totalAuthorizedAmount);
@@ -122,7 +132,46 @@ final class ClientTest extends TestCase
         self::assertSame('12.30', Client::formatAmount(12.3, 'EUR'));
         self::assertSame('19.95', Client::formatAmount(19.95, 'EUR'));
         self::assertSame('0.10', Client::formatAmount(0.1, 'USD'));
+        self::assertSame('99999999999.99', Client::formatAmount(99999999999.99, 'EUR'));
         $this->expectException(InvalidArgumentException::class);
         Client::segment('..');
+    }
+
+    public function test_excess_precision_is_rejected_not_rounded(): void
+    {
+        $cases = [
+            [1.0000001, 'HUF'],
+            [14900.000001, 'HUF'],
+            [1.5, 'HUF'],
+            [19.9500001, 'EUR'],
+            [19.955, 'EUR'],
+            [0.1 + 0.2, 'EUR'],
+            [0.001, 'USD'],
+            [-19.95, 'EUR'],
+            ['19.9500001', 'EUR'],
+            ['1.0000001', 'HUF'],
+        ];
+        foreach ($cases as [$amount, $currency]) {
+            try {
+                $formatted = Client::formatAmount($amount, $currency);
+                self::fail(sprintf('%s %s was silently formatted as %s', var_export($amount, true), $currency, $formatted));
+            } catch (InvalidArgumentException $e) {
+                self::assertStringContainsString('amount', $e->getMessage());
+            }
+        }
+        self::assertSame('59.85', Client::formatAmount(round(19.95 * 3, 2), 'EUR'));
+    }
+
+    public function test_for_currency_routing(): void
+    {
+        $single = new Client(new Account('main', 'fixture'));
+        foreach (['HUF', 'EUR', 'USD'] as $currency) {
+            self::assertFalse($single->forCurrency($currency)->isSandbox(), 'A single merchant serves every currency');
+        }
+
+        $multi = new Client(new Account('main', 'fixture'), ['huf' => new Account('TEST-huf', 'fixture')]);
+        self::assertTrue($multi->forCurrency('HUF')->isSandbox());
+        $this->expectException(InvalidArgumentException::class);
+        $multi->forCurrency('EUR');
     }
 }

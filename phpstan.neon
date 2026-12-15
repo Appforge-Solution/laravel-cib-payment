@@ -1,9 +1,9 @@
 parameters:
     level: 10
-    treatPhpDocTypesAsCertain: false
     paths:
         - src
         - config
+        - tests
     phpVersion:
         min: 80200
         max: 80599

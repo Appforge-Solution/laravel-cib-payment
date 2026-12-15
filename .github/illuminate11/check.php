@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use AppForge\CibPayment\CibPaymentServiceProvider;
 use AppForge\CibPayment\Client;
 use AppForge\CibPayment\Facades\CibPayment;

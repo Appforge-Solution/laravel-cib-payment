@@ -1,9 +1,37 @@
 {
     "name": "appforge-solution/laravel-cib-payment",
     "description": "CIB Bank PayNow Hosted Checkout and Mastercard Gateway REST payments for PHP and Laravel.",
+    "type": "library",
     "license": "MIT",
-    "keywords": ["cib", "paynow", "mpgs", "laravel", "payments", "hungary"],
+    "keywords": [
+        "cib",
+        "cib-bank",
+        "paynow",
+        "mpgs",
+        "mastercard",
+        "mastercard-gateway",
+        "hosted-checkout",
+        "payment-gateway",
+        "laravel",
+        "laravel-11",
+        "laravel-12",
+        "laravel-13",
+        "payments",
+        "hungary",
+        "huf"
+    ],
     "homepage": "https://github.com/Appforge-Solution/laravel-cib-payment",
+    "authors": [
+        {
+            "name": "AppForge Solution Kft.",
+            "homepage": "https://appforge.hu"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/Appforge-Solution/laravel-cib-payment/issues",
+        "source": "https://github.com/Appforge-Solution/laravel-cib-payment",
+        "security": "https://github.com/Appforge-Solution/laravel-cib-payment/security/policy"
+    },
     "require": {
         "php": "^8.2",
         "ext-curl": "*"
@@ -20,12 +48,35 @@
         "phpstan/phpstan": "^2.0",
         "phpunit/phpunit": "^11.5 || ^12.0 || ^13.0"
     },
-    "autoload": {"psr-4": {"AppForge\\CibPayment\\": "src/"}},
-    "extra": {
-        "laravel": {
-            "providers": ["AppForge\\CibPayment\\CibPaymentServiceProvider"],
-            "aliases": {"CibPayment": "AppForge\\CibPayment\\Facades\\CibPayment"}
+    "autoload": {
+        "psr-4": {
+            "AppForge\\CibPayment\\": "src/"
         }
     },
-    "scripts": {"test": "phpunit tests"}
+    "extra": {
+        "laravel": {
+            "providers": [
+                "AppForge\\CibPayment\\CibPaymentServiceProvider"
+            ],
+            "aliases": {
+                "CibPayment": "AppForge\\CibPayment\\Facades\\CibPayment"
+            }
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=512M",
+        "lint": "pint --test src config tests",
+        "format": "pint src config tests",
+        "check": [
+            "@lint",
+            "@analyse",
+            "@test"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
 }

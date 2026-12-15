@@ -3,6 +3,7 @@
 [![CI](https://github.com/Appforge-Solution/laravel-cib-payment/actions/workflows/ci.yml/badge.svg)](https://github.com/Appforge-Solution/laravel-cib-payment/actions/workflows/ci.yml)
 [![PHP 8.2–8.5](https://img.shields.io/badge/PHP-8.2--8.5-777BB4.svg)](composer.json)
 [![Laravel 11 | 12 | 13](https://img.shields.io/badge/Laravel-11%20%7C%2012%20%7C%2013-FF2D20.svg)](composer.json)
+[![PHPStan level 10](https://img.shields.io/badge/PHPStan-level%2010-2a5ea7.svg)](phpstan.neon)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Accept Hungarian and international card payments through **CIB Bank PayNow Hosted Checkout** (Mastercard Payment Gateway Services — MPGS REST v100) in **Laravel 11, 12, and 13** or standalone **PHP 8.2–8.5** with native cURL.
@@ -39,17 +40,27 @@ Use the `CibPayment` facade or inject `AppForge\CibPayment\Client` in your contr
 ```php
 use AppForge\CibPayment\Facades\CibPayment;
 
-$session = CibPayment::initiateCheckout(
-    orderId: 'order-42',
+$orderId = 'order-1001';
+
+$session = CibPayment::forCurrency('HUF')->initiateCheckout(
+    orderId: $orderId,
     amount: 14900,
     currency: 'HUF',
     merchantName: config('app.name'),
-    returnUrl: route('payments.cib.return'),
+    returnUrl: route('payments.cib.return', ['order' => $orderId]), // the return route looks the attempt up by ?order=
 );
 
-// Persist $session->successIndicator with your local payment attempt.
+PaymentAttempt::create([
+    'order_id' => $orderId,
+    'currency' => 'HUF',
+    'amount' => 14900,
+    'success_indicator' => $session->successIndicator(), // server-side only
+]);
+
 // Pass $session->sessionId and $session->checkoutScriptUrl to your Blade/Inertia view.
 ```
+
+With a single merchant configured, `forCurrency()` returns it for HUF, EUR and USD. With several merchants, see [multi-currency configuration](#multi-account--multi-currency-configuration).
 
 Load the Hosted Checkout script using `$session->checkoutScriptUrl` and open the payment page:
 
@@ -63,7 +74,7 @@ Load the Hosted Checkout script using `$session->checkoutScriptUrl` and open the
 </script>
 ```
 
-Keep `$session->successIndicator` and gateway credentials strictly on the server.
+Keep `$session->successIndicator()` and gateway credentials strictly on the server. `Session` and `Account` redact them from `var_dump()`, `print_r()`, Symfony VarDumper and `json_encode()`, and refuse `serialize()` with a `LogicException`.
 
 ### 2. Verify Browser Return & Server Webhook
 
@@ -75,31 +86,44 @@ use AppForge\CibPayment\Facades\CibPayment;
 use AppForge\CibPayment\GatewayException;
 use Illuminate\Http\Request;
 
-// Return route (browser feedback only — reconcile before fulfilling)
+// Return route: ?order= comes from the returnUrl above. Browser feedback only.
 Route::get('/payments/cib/return', function (Request $request) {
-    $attempt = PaymentAttempt::where('order_id', $request->string('order'))->firstOrFail();
+    $attempt = PaymentAttempt::where('order_id', $request->string('order')->value())->firstOrFail();
 
     abort_unless(
         Client::verifyReturn($attempt->success_indicator, $request->query('resultIndicator')),
         400,
     );
 
+    // Same merchant that created the session, then reconcile before fulfilling.
     $order = CibPayment::forCurrency($attempt->currency)->retrieveOrder($attempt->order_id);
 
     return view('payments.result', ['order' => $order]);
 })->name('payments.cib.return');
 
-// Server webhook route (exempt from CSRF)
-Route::post('/webhooks/cib', function (Request $request) {
+// Server webhook route, one URL per merchant (exempt from CSRF).
+// Register https://shop.example/webhooks/cib/huf for the HUF merchant, .../eur for EUR.
+Route::post('/webhooks/cib/{merchant}', function (Request $request, string $merchant) {
     try {
-        $event = CibPayment::verifyWebhook($request->headers->all(), $request->getContent());
-    } catch (GatewayException) {
+        $event = CibPayment::forAccount($merchant)   // verify with THIS merchant's secret
+            ->verifyWebhook($request->headers->all(), $request->getContent());
+    } catch (GatewayException|InvalidArgumentException) {
         abort(400);
     }
 
-    // Reconcile via retrieveOrder() and fulfill atomically & idempotently.
+    // Record durably BEFORE acknowledging: a 2xx stops the gateway's retries.
+    $record = CibWebhookEvent::firstOrCreate(
+        ['merchant' => $merchant, 'notification_id' => $event->notificationId ?? hash('sha256', $request->getContent())],
+        ['order_id' => $event->order?->id, 'payload' => $request->getContent()],
+    );
+
+    if ($record->wasRecentlyCreated) {
+        // The job calls retrieveOrder() on the same merchant and fulfills once, in a DB transaction.
+        ReconcileCibOrder::dispatch($merchant, $event->order?->id);
+    }
+
     return response()->noContent();
-});
+})->whereIn('merchant', ['default', 'huf', 'eur'])->name('webhooks.cib');
 ```
 
 ### 3. Transactions (Retrieve, Capture, Refund, Void)
@@ -109,33 +133,42 @@ Pass positive numeric amounts (`int`, `float`, or exact decimal strings). HUF re
 ```php
 use AppForge\CibPayment\Facades\CibPayment;
 
-$order   = CibPayment::retrieveOrder('order-42');
-$tx      = CibPayment::retrieveTransaction('order-42', 'auth-1');
-$capture = CibPayment::capture('order-42', 'cap-1', 14900, 'HUF', 'invoice-42');
-$refund  = CibPayment::forCurrency('EUR')->refund('order-42', 'ref-1', 19.95, 'EUR', 'cap-1', 'return-42');
-$void    = CibPayment::void('order-42', 'void-1', 'auth-1');
+// HUF order on the HUF merchant
+$huf     = CibPayment::forCurrency('HUF');
+$order   = $huf->retrieveOrder('order-1001');
+$tx      = $huf->retrieveTransaction('order-1001', 'auth-1001');
+$capture = $huf->capture('order-1001', 'capture-1001', 14900, 'HUF', 'invoice-1001');
+$void    = $huf->void('order-1002', 'void-1002', 'auth-1002'); // cancel another, uncaptured authorization
+
+// EUR order on the EUR merchant: its own order and transaction IDs
+$refund  = CibPayment::forCurrency('EUR')->refund('order-2001', 'refund-2001', 19.95, 'EUR', 'capture-2001', 'return-2001');
 ```
+
+Floats must already be exact: `19.9500001` (EUR) or `1.0000001` (HUF) throws `InvalidArgumentException` instead of being rounded. Round explicitly (`round($total, 2)`) if that is what you mean.
 
 Use `operation: 'AUTHORIZE'` in `initiateCheckout()` for two-step authorize-then-capture flows. `GatewayException` exposes `status`, `cause`, `explanation`, `field`, and `validationType`.
 
 ## Multi-Account & Multi-Currency Configuration
 
-Configure dedicated terminals per currency in `.env` or directly in `config/cib-payment.php` (blank accounts are ignored automatically):
+Configure one terminal per currency in `.env` (blank accounts are ignored automatically). The webhook secret is the 32-character notification secret from Merchant Administration:
 
 ```dotenv
 CIB_HUF_MERCHANT_ID=TEST_HUF_01
-CIB_HUF_API_PASSWORD=...
-CIB_HUF_WEBHOOK_SECRET=...
+CIB_HUF_API_PASSWORD=huf-api-password
+CIB_HUF_WEBHOOK_SECRET=huf-notification-secret-32-chars
+CIB_HUF_SANDBOX=true
 
 CIB_EUR_MERCHANT_ID=TEST_EUR_01
-CIB_EUR_API_PASSWORD=...
-CIB_EUR_WEBHOOK_SECRET=...
+CIB_EUR_API_PASSWORD=eur-api-password
+CIB_EUR_WEBHOOK_SECRET=eur-notification-secret-32-chars
+CIB_EUR_SANDBOX=true
 
-CIB_VERSION=100
-CIB_BASE_URL=https://cibpaynow.gateway.mastercard.com
+# Route currencies to the named accounts above
+CIB_HUF_ACCOUNT=huf
+CIB_EUR_ACCOUNT=eur
 ```
 
-Select a scoped client with `CibPayment::forCurrency('EUR')` or `CibPayment::forAccount('eur')`. Missing accounts fail closed.
+`CibPayment::forCurrency('HUF')` then uses the `huf` merchant and `forCurrency('EUR')` the `eur` merchant; `forAccount('eur')` selects one by name. When several merchants are configured, an unmapped currency (here `USD`) fails closed with `InvalidArgumentException` instead of falling back to another terminal. `CIB_BASE_URL` and `CIB_VERSION` default to `https://cibpaynow.gateway.mastercard.com` and `100`.
 
 ## Reconciliation & Security Checklist
 
@@ -173,12 +206,10 @@ In Laravel applications, always use `config/cib-payment.php` and the `CibPayment
 
 ```sh
 composer install
-vendor/bin/pint --test src config tests
-vendor/bin/phpstan analyse
-vendor/bin/phpunit tests
+composer check   # Pint, PHPStan level 10 (src, config, tests), PHPUnit
 ```
 
-See [security guidance](SECURITY.md) and [the integration index](llms.txt). Install the AI coding skill with:
+See [security guidance](SECURITY.md), the [changelog](CHANGELOG.md) and [llms.txt](llms.txt). Install the AI coding skill with:
 
 ```sh
 npx skills add Appforge-Solution/laravel-cib-payment

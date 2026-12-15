@@ -29,7 +29,7 @@ jobs:
         run: composer update --with 'orchestra/testbench:^${{ matrix.testbench }}.0' --prefer-dist --no-progress --no-interaction
       - run: vendor/bin/pint --test src config tests
       - run: vendor/bin/phpstan analyse --no-progress
-      - run: vendor/bin/phpunit tests
+      - run: vendor/bin/phpunit --configuration phpunit.xml
       - name: Standalone installation
         if: matrix.testbench == '10'
         run: |

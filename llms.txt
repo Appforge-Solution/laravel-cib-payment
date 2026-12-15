@@ -3,11 +3,11 @@
 > appforge-solution/laravel-cib-payment provides CIB PayNow Hosted Checkout and MPGS REST v100. PHP 8.2–8.5 with cURL. Laravel 11, 12 and 13 are optional.
 
 ## Integration
-- [Quickstart](https://github.com/Appforge-Solution/laravel-cib-payment#quickstart)
+- [Quickstart](https://github.com/Appforge-Solution/laravel-cib-payment#quickstart-laravel)
 - [Client operations](https://github.com/Appforge-Solution/laravel-cib-payment/blob/main/src/Client.php) — `initiateCheckout`, `Client::verifyReturn`, `verifyWebhook`, `retrieveOrder`, `retrieveTransaction`, `capture`, `refund`, `void`
 - [HTTP examples](https://github.com/Appforge-Solution/laravel-cib-payment/blob/main/tests/gateway.json)
-- [Merchant configuration](https://github.com/Appforge-Solution/laravel-cib-payment#accounts-and-gateway-settings) — select `forAccount()` or `forCurrency()`
-- [Verification and reconciliation](https://github.com/Appforge-Solution/laravel-cib-payment#reconciliation-and-webhook-delivery) — never fulfill solely from a redirect
+- [Merchant configuration](https://github.com/Appforge-Solution/laravel-cib-payment#multi-account--multi-currency-configuration) — select `forAccount()` or `forCurrency()`
+- [Verification and reconciliation](https://github.com/Appforge-Solution/laravel-cib-payment#reconciliation--security-checklist) — never fulfill solely from a redirect
 - [Security](https://github.com/Appforge-Solution/laravel-cib-payment/blob/main/SECURITY.md)
 - [Integration skill](https://github.com/Appforge-Solution/laravel-cib-payment/blob/main/skills/laravel-cib-payment/SKILL.md)
 

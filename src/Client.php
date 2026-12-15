@@ -29,8 +29,8 @@ final class Client
         if (! $this->validUrl($this->base) || strpbrk($this->base, '?#') !== false || ($scheme !== 'https' && ! in_array($host, ['localhost', '127.0.0.1', '[::1]'], true)) || $version < 1) {
             throw new \InvalidArgumentException('Invalid gateway configuration');
         }
-        foreach ($accounts as $name => $a) {
-            if (! $a instanceof Account || $name === '' || $name === 'default') {
+        foreach (array_keys($accounts) as $name) {
+            if ($name === '' || $name === 'default') {
                 throw new \InvalidArgumentException('Invalid account');
             }
         }
@@ -61,7 +61,14 @@ final class Client
             throw new \InvalidArgumentException('Unsupported currency');
         }
 
-        return $this->forAccount($this->currencyAccounts[$currency] ?? strtolower($currency));
+        $name = $this->currencyAccounts[$currency] ?? strtolower($currency);
+        // A single merchant serves every currency. With several merchants, an
+        // unmapped currency fails closed instead of silently using the default.
+        if (! isset($this->accounts[$name]) && count($this->accounts) === 1) {
+            $name = 'default';
+        }
+
+        return $this->forAccount($name);
     }
 
     public function isSandbox(): bool
@@ -77,10 +84,7 @@ final class Client
     public static function formatAmount(int|float|string $amount, string $currency): string
     {
         if (is_float($amount)) {
-            if (! is_finite($amount) || $amount <= 0) {
-                throw new \InvalidArgumentException('Invalid decimal amount');
-            }
-            $raw = rtrim(rtrim(sprintf('%.6F', $amount), '0'), '.');
+            $raw = self::exactFloat($amount);
         } else {
             $raw = (string) $amount;
         }
@@ -102,6 +106,26 @@ final class Client
         }
 
         return $currency === 'HUF' ? $whole : "$whole.$fraction";
+    }
+
+    /**
+     * The float as a decimal string with at most two decimals, but only when that
+     * string is exactly the same float. 1.0000001 or 19.9500001 is rejected rather
+     * than rounded to 1 or 19.95; round() the value yourself if that is intended.
+     */
+    private static function exactFloat(float $amount): string
+    {
+        if (! is_finite($amount) || $amount <= 0) {
+            throw new \InvalidArgumentException('Invalid decimal amount');
+        }
+        foreach ([0, 1, 2] as $decimals) {
+            $candidate = sprintf('%.'.$decimals.'F', $amount);
+            if ((float) $candidate === $amount) {
+                return $candidate;
+            }
+        }
+
+        throw new \InvalidArgumentException('Invalid decimal amount: more precision than the currency allows');
     }
 
     public static function segment(string $id): string
